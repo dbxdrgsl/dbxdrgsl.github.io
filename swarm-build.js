@@ -5,7 +5,6 @@
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const mobile = matchMedia('(max-width: 700px), (pointer: coarse)');
   const palette = ['#76baff','#f8a6c8','#f8d76c','#68e8c1','#bba8ff','#ffad75'];
-  const store = {get(k){try{return sessionStorage.getItem(k)}catch{return null}},set(k,v){try{sessionStorage.setItem(k,v)}catch{}}};
   const hero = root.querySelector('.hero');
   if (hero) {
     const art = document.createElement('div');
@@ -19,15 +18,15 @@
   document.body.append(canvas);
   const ctx = canvas.getContext('2d');
   if (!ctx) {canvas.remove();return;}
-  const dock = document.createElement('aside');
-  dock.className = 'swarm-dock'; dock.setAttribute('aria-label','Website construction animation');
-  dock.innerHTML = '<button type="button" class="swarm-toggle" aria-expanded="false"><span class="swarm-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Build mode</span></button><div class="swarm-controls" hidden><span class="swarm-demo-label">SIMULATION</span><span class="swarm-count"></span><span class="swarm-track" aria-hidden="true"><i></i></span><button type="button" data-action="replay" aria-label="Replay construction">Replay</button><button type="button" data-action="speed" aria-label="Change animation speed">1×</button><button type="button" data-action="close" aria-label="Stop and close construction animation">×</button></div>';
+  const dock = document.createElement('div');
+  dock.className = 'swarm-dock swarm-indicator';
+  dock.setAttribute('aria-hidden','true');
+  dock.hidden = true;
+  dock.innerHTML = '<span class="swarm-dots"><i></i><i></i><i></i><i></i></span><span class="swarm-demo-label">BUILD SIMULATION</span><span class="swarm-count"></span><span class="swarm-track"><i></i></span>';
   document.body.append(dock);
-  const toggle = dock.querySelector('.swarm-toggle'), controls = dock.querySelector('.swarm-controls');
   const count = dock.querySelector('.swarm-count'), progress = dock.querySelector('.swarm-track i');
-  let groups = [...root.querySelectorAll('.topbar, main > .hero, main > .page-head, main > .section, .footer')];
-  let targets = [], active = [], agents = [], observer, raf = 0, last = 0, enabled = false, speed = 1, total = 0, completed = 0, width = 0, height = 0, idle = 0;
-  let previousScroll = scrollY;
+  const groups = [...root.querySelectorAll('.topbar, main > .hero, main > .page-head, main > .section, .footer')];
+  let targets = [], active = [], agents = [], observer, raf = 0, scrollRaf = 0, last = 0, enabled = false, total = 0, completed = 0, width = 0, height = 0;
   const selected = new Set(), revealed = new Set();
   const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
   const ease = t => t*t*(3-2*t);
@@ -37,61 +36,69 @@
     canvas.width = Math.round(width*dpr); canvas.height = Math.round(height*dpr);
     ctx.setTransform(dpr,0,0,dpr,0,0);
   }
-  resize(); addEventListener('resize',resize,{passive:true});
+  resize(); addEventListener('resize',()=>{resize();scheduleScan();},{passive:true});
   const selector = '.brand,.nav-link,.nav-cta,.mobile-toggle,.eyebrow,h1,h2,h3,p,.hero-actions .btn,.microline span,.card,.terminal,.work,.step,.event,.empty,.swarm-art,.footlinks a,.bottom';
   function scan(){
-    targets = groups.map(group => {
-      const nodes = [...group.querySelectorAll(selector)].filter(el => {
-        if (el.closest('.swarm-art') && !el.matches('.swarm-art')) return false;
-        const parent = el.parentElement.closest('.card,.work,.terminal,.step,.event,.empty');
-        return !parent || !group.contains(parent);
-      });
-      return {group,nodes:nodes.filter(el=>el.getClientRects().length && el.getBoundingClientRect().width>0)};
-    });
-    total = targets.reduce((n,g)=>n+g.nodes.length,0);
+    targets = [...new Set(groups.flatMap(group => [...group.querySelectorAll(selector)].filter(el => {
+      if (el.closest('.swarm-art') && !el.matches('.swarm-art')) return false;
+      const parent = el.parentElement.closest('.card,.work,.terminal,.step,.event,.empty');
+      return (!parent || !group.contains(parent)) && el.getClientRects().length && el.getBoundingClientRect().width>0;
+    })))];
+    total = targets.length;
   }
   function status(){
-    count.textContent = (active.length ? agents.length+' agents · ' : '')+completed+' / '+total+' layers';
+    count.textContent = completed+' / '+total+' layers';
     progress.style.width = (total?completed/total*100:100)+'%';
   }
+  function release(item){
+    item.el.classList.remove('swarm-draft'); item.el.style.removeProperty('--swarm-reveal'); selected.delete(item.el);
+  }
   function reset(){
-    for(const el of selected){el.classList.remove('swarm-draft');el.style.removeProperty('--swarm-reveal');}
-    selected.clear(); active=[]; agents=[]; revealed.clear(); completed=0; idle=0;
-    ctx.clearRect(0,0,width,height);
+    for(const item of active)release(item);
+    selected.clear(); active=[]; agents=[]; revealed.clear(); completed=0;
+    ctx.clearRect(0,0,width,height); dock.hidden=true;
   }
   function stop(){
-    enabled=false; observer?.disconnect(); cancelAnimationFrame(raf);raf=0;reset();
-    controls.hidden=true; toggle.setAttribute('aria-expanded','false');
-    dock.classList.remove('is-running'); store.set('dbx-swarm-off','1');
+    enabled=false; observer?.disconnect(); cancelAnimationFrame(raf); cancelAnimationFrame(scrollRaf);raf=0;scrollRaf=0;reset();
   }
   function complete(item){
-    item.el.classList.remove('swarm-draft'); item.el.style.removeProperty('--swarm-reveal'); selected.delete(item.el);
+    release(item);
     if(!revealed.has(item.el)){revealed.add(item.el);completed++;}
   }
-  function queue(group){
-    if (!enabled) return;
-    const data=targets.find(x=>x.group===group);
-    if(!data)return;
-    for(const el of data.nodes){
-      if(revealed.has(el)||selected.has(el))continue;
-      const r=el.getBoundingClientRect();
-      if(r.bottom<70 || r.top>height+60 || r.width<2 || r.height<2)continue;
-      selected.add(el);el.classList.add('swarm-draft');
-      el.style.removeProperty('--swarm-reveal');
-      const n=active.length;
-      active.push({el,t:-Math.floor(n/(mobile.matches?3:5))*.22,duration:.72+Math.random()*.42,seed:Math.random(),kind:el.matches('h1,h2,h3,p,.eyebrow')?'text':'shape'});
-    }
-    if(!raf && active.length){dock.classList.add('is-running');last=0;raf=requestAnimationFrame(frame);}
+  function visiblePixels(el,r){
+    const nav = root.querySelector('.topbar');
+    const top = el.closest('.topbar') ? 0 : (nav ? Math.max(0,nav.getBoundingClientRect().bottom) : 0);
+    return Math.max(0, Math.min(height,r.bottom)-Math.max(top,r.top));
   }
-  function scanVisible(){if(enabled)for(const {group} of targets){const r=group.getBoundingClientRect();if(r.bottom>0&&r.top<height)queue(group);}}
-  function start(manual=false){
-    if(motion.matches && !manual)return;
-    if(enabled){observer?.disconnect();cancelAnimationFrame(raf);raf=0;}
-    reset(); scan(); enabled=true; controls.hidden=false;toggle.setAttribute('aria-expanded','true');dock.classList.add('is-running');
-    if(manual)store.set('dbx-swarm-off','0');
+  function inView(el,r){
+    return r.width>2 && r.height>2 && r.right>0 && r.left<width &&
+      visiblePixels(el,r) >= Math.min(r.height*.55, 64, height*.15);
+  }
+  function queue(el){
+    if (!enabled || document.hidden || revealed.has(el) || selected.has(el)) return;
+    const r=el.getBoundingClientRect();
+    if(!inView(el,r))return;
+    if(el.contains(document.activeElement)){revealed.add(el);completed++;return;}
+    selected.add(el);el.classList.add('swarm-draft');
+    el.style.removeProperty('--swarm-reveal');
+    const n=active.length, lanes=mobile.matches?3:5;
+    active.push({el,t:-.12-Math.min(.85,Math.floor(n/lanes)*.27),
+      duration:1.55+Math.random()*.55,seed:Math.random(),kind:el.matches('h1,h2,h3,p,.eyebrow')?'text':'shape'});
+    dock.hidden=false;status();
+    if(!raf){last=0;raf=requestAnimationFrame(frame);}
+  }
+  function scanVisible(){
+    if(enabled && !document.hidden)for(const el of targets)queue(el);
+  }
+  function scheduleScan(){
+    if(enabled && !scrollRaf)scrollRaf=requestAnimationFrame(()=>{scrollRaf=0;scanVisible();});
+  }
+  function start(){
+    if(motion.matches || enabled)return;
+    reset(); scan(); enabled=true;
     agents=Array.from({length:mobile.matches?10:28},(_,i)=>({x:width*(.12+Math.random()*.76),y:height*(.18+Math.random()*.65),color:palette[i%palette.length],trail:[],phase:Math.random()*6.28,task:null}));
-    observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting)queue(entry.target);},{rootMargin:'0px',threshold:0});
-    for(const {group} of targets)observer.observe(group);
+    observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting)queue(entry.target);},{rootMargin:'0px',threshold:[0,.1,.25,.5,.75,1]});
+    for(const el of targets)observer.observe(el);
     scanVisible();status();
   }
   function line(x1,y1,x2,y2,c){ctx.strokeStyle=c;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
@@ -114,12 +121,15 @@
   }
   function frame(now){
     if(!enabled){raf=0;return;}
-    const dt=last?Math.min((now-last)/1000,.05)*speed:0;last=now;
+    const dt=last?Math.min((now-last)/1000,.05):0;last=now;
     ctx.clearRect(0,0,width,height);
     const working=[];
     for(const item of active){
       const r=item.el.getBoundingClientRect();
-      if(r.bottom<0||r.top>height){complete(item);continue;}
+      // An unfinished layer that leaves the usable viewport must not be marked built.
+      // It gets a fresh animation the next time it is genuinely visible.
+      if(visiblePixels(item.el,r)<Math.min(3,r.height)){release(item);continue;}
+      if(!inView(item.el,r)){release(item);continue;}
       item.t+=dt;
       if(item.t>=item.duration){complete(item);continue;}
       if(item.t>=0){
@@ -131,31 +141,30 @@
     }
     active=active.filter(i=>selected.has(i.el));
     if(working.length){
-      idle=0;
       const num=Math.min(agents.length,Math.max(4,working.length*(mobile.matches?2:5)));
       agents.slice(0,num).forEach((a,i)=>{
         const job=working[i%working.length], r=job.r, p=job.p;
         const corner=i%4, x=clamp(r.left+(corner%2?r.width:0),4,width-17), y=clamp(r.top+(corner>1?r.height:0),4,height-22);
         const drift=(1-p)*24+3;
         const tx=x+Math.sin(now*.004+a.phase)*drift,ty=y+Math.cos(now*.003+a.phase)*drift;
-        const k=1-Math.exp(-dt*9);a.x+=(tx-a.x)*k;a.y+=(ty-a.y)*k;
+        const k=1-Math.exp(-dt*5.5);a.x+=(tx-a.x)*k;a.y+=(ty-a.y)*k;
         a.trail.push([a.x,a.y]);if(a.trail.length>5)a.trail.shift();pointer(a);
       });
-    }else idle+=dt;
+    }
     status();
-    if(active.length||idle<.18){raf=requestAnimationFrame(frame);}else{ctx.clearRect(0,0,width,height);raf=0;last=0;dock.classList.remove('is-running');}
+    if(active.length){raf=requestAnimationFrame(frame);}else{ctx.clearRect(0,0,width,height);raf=0;last=0;dock.hidden=true;}
   }
-  // Never hide the final site or intercept a real click. Focus and interaction
-  // immediately settle the affected element, and user scrolling stays native.
-  root.addEventListener('pointerdown',e=>{for(const item of active)if(item.el.contains(e.target))complete(item);},{capture:true,passive:true});
+  // Real interactions remain native; a tap used to scroll must not complete a layer.
+  root.addEventListener('click',e=>{for(const item of active)if(item.el.contains(e.target))complete(item);},{capture:true,passive:true});
   root.addEventListener('focusin',e=>{for(const item of active)if(item.el.contains(e.target))complete(item);});
-  addEventListener('scroll',()=>{if(Math.abs(scrollY-previousScroll)>20){previousScroll=scrollY;scanVisible();}},{passive:true});
-  toggle.addEventListener('click',()=>enabled?stop():start(true));
-  dock.addEventListener('click',e=>{const action=e.target.closest('button')?.dataset.action;if(action==='close')stop();if(action==='replay'){scrollTo({top:0,behavior:'instant'});start(true);}if(action==='speed'){speed=speed===1?2:speed===2?.5:1;e.target.textContent=speed+'×';}});
-  motion.addEventListener('change',e=>{if(e.matches)stop();});
-  addEventListener('keydown',e=>{if(e.key==='Escape'&&enabled)stop();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&enabled){for(const item of active)complete(item);active=[];ctx.clearRect(0,0,width,height);status();}});
-  if(!motion.matches && !mobile.matches && !store.get('dbx-swarm-seen') && store.get('dbx-swarm-off')!=='1'){
-    store.set('dbx-swarm-seen','1');start();
-  }
+  addEventListener('scroll',scheduleScan,{passive:true});
+  motion.addEventListener('change',e=>{if(e.matches)stop();else start();});
+  document.addEventListener('visibilitychange',()=>{
+    if(!enabled)return;
+    if(document.hidden){
+      for(const item of active)release(item);
+      active=[];cancelAnimationFrame(raf);raf=0;last=0;ctx.clearRect(0,0,width,height);dock.hidden=true;
+    }else scanVisible();
+  });
+  start();
 })();

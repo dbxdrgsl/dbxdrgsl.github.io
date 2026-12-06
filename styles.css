@@ -9,15 +9,12 @@
 .swarm-art svg{display:block;width:100%;height:auto}
 .swarm-canvas{position:fixed;inset:0;width:100%;height:100%;z-index:50;pointer-events:none}
 .swarm-draft{opacity:var(--swarm-reveal,.14)!important;transition:none!important}
-.swarm-draft:focus-within,.swarm-draft:hover{opacity:1!important}
+.swarm-draft:focus-within{opacity:1!important}
 .swarm-dock{position:fixed;z-index:60;bottom:max(15px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;max-width:calc(100vw - 20px);padding:5px;background:#1a201eee;border:1px solid #465048;border-radius:8px;box-shadow:0 12px 35px #0007;backdrop-filter:blur(12px);font:10px/1.3 'IBM Plex Mono',monospace;color:#d4ded4;white-space:nowrap}
-.swarm-dock button{border:0;border-radius:4px;padding:7px 8px;background:#303831;color:#f0f3ed;font:inherit;min-height:30px}
-.swarm-dock button:hover{background:#465448}
-.swarm-dock .swarm-toggle{display:flex;align-items:center;gap:6px;background:transparent}
-.swarm-controls{display:flex;align-items:center;gap:7px}.swarm-controls[hidden]{display:none}
+.swarm-indicator{pointer-events:none;padding:9px 12px}.swarm-indicator[hidden]{display:none}
 .swarm-dots{display:flex;align-items:center;gap:2px}.swarm-dots i{width:7px;height:7px;border-radius:50%;background:#76baff}.swarm-dots i:nth-child(2){background:#f8a6c8}.swarm-dots i:nth-child(3){background:#f8d76c}.swarm-dots i:nth-child(4){background:#68e8c1}
 .swarm-demo-label{color:#9ba69e;font-size:9px}
 .swarm-track{width:45px;height:3px;background:#3c4740;border-radius:3px;overflow:hidden}.swarm-track i{height:100%;display:block;background:#76baff;width:0;transition:width .15s}
-@media(max-width:800px){.hero{min-height:0}.hero>h1,.hero>p{max-width:100%}.swarm-art{position:relative;transform:none;width:min(230px,64%);align-self:center;order:5;margin-top:24px}.swarm-track{display:none}.swarm-dock{font-size:9px;gap:3px}.swarm-controls{gap:4px}.swarm-dock button{padding:7px 5px}}
+@media(max-width:800px){.hero{min-height:0}.hero>h1,.hero>p{max-width:100%}.swarm-art{position:relative;transform:none;width:min(230px,64%);align-self:center;order:5;margin-top:24px}.swarm-track{display:none}.swarm-dock{font-size:9px;gap:3px}}
 @media(max-width:380px){.swarm-demo-label{display:none}.swarm-dock{font-size:8px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.swarm-draft{opacity:1!important}.swarm-track i{transition:none}}
